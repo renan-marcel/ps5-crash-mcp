@@ -25,14 +25,14 @@ dependencies = [
 
 [[package]]
 name = "ps5-crash-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ps5-mcp-core",
 ]
 
 [[package]]
 name = "ps5-crash-symbolizer"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ps5-crash-core",
  "ps5-mcp-core",

@@ -144,6 +144,48 @@ async def test_ps5_crash_symbolizer_mcp_e2e() -> None:
                     assert parsed["signal"] == "SIGBUS"
                     assert parsed["has_panic"] is True
                     assert parsed["addresses"][0]["offset"] == "0x55100"
+
+                    # Compatibility test: feed ps5-log-mcp v0.2.0 ps5_crash_read_report output
+                    # (with [MARK] pre-context, SIGSEGV, load_base, regs & frames) directly into
+                    # host ps5-crash-symbolizer.
+                    v2_read_report_output = {
+                        "ok": True,
+                        "report_id": "klog/crash_1",
+                        "source": "klog",
+                        "offset": 0,
+                        "bytes_read": 215,
+                        "file_size": 215,
+                        "truncated": False,
+                        "seq_start": 1,
+                        "trigger_seq": 4,
+                        "seq_end": 8,
+                        "module": "eboot.bin",
+                        "text": (
+                            "[MARK] before_test_crash\n"
+                            "[Vulkan Rust Samples] 60.0 fps\n"
+                            "[eboot.bin] SIGSEGV fault_addr=0x0000000000000018 load_base=0x0000000800000000\n"
+                            "rip=0x00000008000412a0 rsp=0x00000007ffbfe100 rbp=0x00000007ffbfe140\n"
+                            "#0 0x00000008000412a0\n"
+                            "#1 0x0000000800012340\n"
+                        ),
+                    }
+                    compat = json.loads(
+                        (
+                            await s.call_tool(
+                                "ps5_crash_parse_text",
+                                {
+                                    "text": v2_read_report_output["text"],
+                                    "load_base": "0x0000000800000000",
+                                },
+                            )
+                        ).content[0].text
+                    )
+                    assert compat["signal"] == "SIGSEGV"
+                    assert compat["rip"] == "0x00000008000412a0"
+                    assert compat["rsp"] == "0x00000007ffbfe100"
+                    offsets = [a["offset"] for a in compat["addresses"]]
+                    assert "0x412a0" in offsets
+                    assert "0x12340" in offsets
     finally:
         proc.terminate()
         try:

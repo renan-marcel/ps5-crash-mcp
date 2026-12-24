@@ -56,6 +56,7 @@ extern "C" {
         file_size_out: *mut u64,
     ) -> i32;
     fn ps5_crash_klog_available() -> i32;
+    fn ps5_crash_detect_logd_or_busy() -> i32;
     fn ps5_crash_read_klog_tail(out_buf: *mut u8, max_bytes: u32) -> i32;
 }
 
@@ -481,6 +482,20 @@ const CONFIG: DaemonConfig = DaemonConfig {
 #[cfg(not(test))]
 #[no_mangle]
 pub extern "C" fn main(argc: c_int, argv: *const *const c_char, _envp: *const *const c_char) -> c_int {
+    // DEPRECATED standalone daemon guard:
+    // If ps5-logd (:9100) is active or /dev/klog returns EBUSY, show a toast and exit cleanly
+    // without touching /dev/klog.
+    let busy = unsafe { ps5_crash_detect_logd_or_busy() };
+    if busy != 0 {
+        let msg = if busy == 1 {
+            "ps5-crashd (deprecated): ps5-logd is active on :9100 with all ps5_crash_* tools. Exiting cleanly."
+        } else {
+            "ps5-crashd (deprecated): /dev/klog is busy (EBUSY). Use ps5-logd on :9100. Exiting cleanly."
+        };
+        let _ = ps5_platform::notify(msg);
+        return 0;
+    }
+
     let mut app = CrashApp::new();
     run_daemon(argc, argv, &CONFIG, &mut app)
 }
