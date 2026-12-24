@@ -3,6 +3,7 @@ name = "ps5-crash-symbolizer"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 description = "Pure-Rust host DWARF symbolizer CLI & Streamable HTTP/stdio MCP companion for ps5-crash-mcp."
 publish = false
 

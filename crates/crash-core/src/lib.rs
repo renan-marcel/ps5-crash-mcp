@@ -55,10 +55,8 @@ impl CrashSummary {
     }
 
     fn push_addr(&mut self, v: u64) {
-        for i in 0..self.addr_count {
-            if self.addrs[i] == v {
-                return;
-            }
+        if self.addrs[..self.addr_count].contains(&v) {
+            return;
         }
         if self.addr_count < MAX_EXTRACTED_ADDRS {
             self.addrs[self.addr_count] = v;
