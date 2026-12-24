@@ -3,13 +3,17 @@
  * Scans safe PS5 crash/log directories, reads bounded report slices without
  * path traversal, and tails /dev/klog strictly in O_NONBLOCK mode.
  */
+#include <arpa/inet.h>
 #include <ctype.h>
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <netinet/in.h>
+#include <poll.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -51,6 +55,7 @@ static int str_contains_ci(const char *hay, const char *needle) {
 
 static int is_safe_filename(const char *name) {
     if (!name || !name[0] || name[0] == '.') return 0;
+    if (strcasecmp(name, "pin.txt") == 0) return 0;
     size_t len = strlen(name);
     if (len >= 64) return 0;
     for (size_t i = 0; i < len; i++) {
@@ -187,6 +192,53 @@ int32_t ps5_crash_klog_available(void) {
     if (fd < 0) return 0;
     close(fd);
     return 1;
+}
+
+/*
+ * Check if ps5-logd (unified /dev/klog owner on :9100) is active OR /dev/klog
+ * is already held by another reader (EBUSY).
+ * Returns: 0 = free, 1 = port 9100 active, 2 = /dev/klog EBUSY.
+ */
+int32_t ps5_crash_detect_logd_or_busy(void) {
+    /* 1. Probe 127.0.0.1:9100 with a short non-blocking TCP connect (250 ms). */
+    int s = socket(AF_INET, SOCK_STREAM, 0);
+    if (s >= 0) {
+        int flags = fcntl(s, F_GETFL, 0);
+        if (flags >= 0) (void)fcntl(s, F_SETFL, flags | O_NONBLOCK);
+        struct sockaddr_in sa;
+        memset(&sa, 0, sizeof(sa));
+        sa.sin_family = AF_INET;
+        sa.sin_port = htons(9100);
+        sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        int rc = connect(s, (struct sockaddr *)&sa, sizeof(sa));
+        int active = 0;
+        if (rc == 0) {
+            active = 1;
+        } else if (errno == EINPROGRESS) {
+            struct pollfd pfd;
+            pfd.fd = s;
+            pfd.events = POLLOUT;
+            pfd.revents = 0;
+            if (poll(&pfd, 1, 250) > 0) {
+                int soerr = 0;
+                socklen_t len = sizeof(soerr);
+                if (getsockopt(s, SOL_SOCKET, SO_ERROR, &soerr, &len) == 0 && soerr == 0) {
+                    active = 1;
+                }
+            }
+        }
+        close(s);
+        if (active) return 1;
+    }
+
+    /* 2. Probe /dev/klog for EBUSY (single-reader lock held by another process). */
+    int fd = open("/dev/klog", O_RDONLY | O_NONBLOCK);
+    if (fd < 0) {
+        if (errno == EBUSY) return 2;
+        return 0;
+    }
+    close(fd);
+    return 0;
 }
 
 /*
