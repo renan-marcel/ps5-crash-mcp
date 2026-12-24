@@ -1,0 +1,17 @@
+[package]
+name = "ps5-crash-symbolizer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Pure-Rust host DWARF symbolizer CLI & Streamable HTTP/stdio MCP companion for ps5-crash-mcp."
+publish = false
+
+[[bin]]
+name = "ps5-crash-symbolizer"
+path = "src/main.rs"
+
+[dependencies]
+ps5-crash-core = { path = "../crash-core" }
+ps5-mcp-core = { git = "https://github.com/renan-marcel/ps5-mcp-core.git", tag = "v0.1.0" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

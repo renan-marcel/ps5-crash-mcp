@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>ps5-crashd — PS5 Crash &amp; Klog Inspector</title>
+<style>
+  :root { color-scheme: dark; --bg:#0a0f1d; --card:#121a2f; --fg:#e8eeff; --muted:#91a0c7; --accent:#ff6b6b; --ok:#38d39f; --line:#233155; }
+  body { margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--fg); padding:20px; }
+  .wrap { max-width:960px; margin:0 auto; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:18px; margin-bottom:16px; }
+  h1 { margin:0 0 6px; font-size:1.45rem; }
+  p { color:var(--muted); margin:6px 0; }
+  input, button { background:#0c1324; color:var(--fg); border:1px solid var(--line); border-radius:8px; padding:8px 12px; font-size:0.9rem; }
+  button { cursor:pointer; background:#1c2b50; }
+  button:hover { background:#273b6d; }
+  pre { background:#070b15; border:1px solid var(--line); border-radius:10px; padding:12px; overflow:auto; max-height:360px; font-size:0.82rem; line-height:1.4; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .pill { display:inline-block; padding:2px 9px; border-radius:999px; font-size:0.78rem; background:rgba(56,211,159,0.15); color:var(--ok); border:1px solid rgba(56,211,159,0.35); }
+  table { width:100%; border-collapse:collapse; font-size:0.88rem; margin-top:10px; }
+  th, td { text-align:left; padding:7px 9px; border-bottom:1px solid var(--line); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card">
+    <h1>ps5-crashd <span class="pill" id="meta">connecting...</span></h1>
+    <p>Native Rust PS5 Crash Report &amp; <code>/dev/klog</code> MCP Streamable HTTP Server (<code>POST /mcp</code>).</p>
+    <div class="row" style="margin-top:12px">
+      <input id="pin" type="password" maxlength="6" placeholder="6-digit PIN" />
+      <button onclick="loadAll()">Unlock &amp; Refresh</button>
+      <button onclick="loadKlog()">Read /dev/klog Tail</button>
+    </div>
+  </div>
+  <div class="card">
+    <h2 style="margin:0 0 8px;font-size:1.05rem;">Crash Reports &amp; Logs</h2>
+    <table>
+      <thead><tr><th>Report ID</th><th>Size</th><th>Action</th></tr></thead>
+      <tbody id="reports"><tr><td colspan="3" style="color:var(--muted)">Enter PIN and click Unlock &amp; Refresh</td></tr></tbody>
+    </table>
+  </div>
+  <div class="card">
+    <h2 style="margin:0 0 8px;font-size:1.05rem;">Viewer Output</h2>
+    <pre id="viewer">Ready.</pre>
+  </div>
+</div>
+<script>
+let reqId = 1;
+async function mcpCall(name, args) {
+  const pin = document.getElementById('pin').value.trim();
+  const r = await fetch('/mcp', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + pin },
+    body: JSON.stringify({ jsonrpc: '2.0', id: reqId++, method: 'tools/call', params: { name, arguments: args || {} } })
+  });
+  const data = await r.json();
+  if (!r.ok) throw new Error(JSON.stringify(data));
+  return JSON.parse(data.result.content[0].text);
+}
+async function loadAll() {
+  try {
+    const st = await mcpCall('ps5_crash_status', {});
+    document.getElementById('meta').textContent = `${st.fw} · v${st.version} · ${st.report_count} reports`;
+    const list = await mcpCall('ps5_crash_list_reports', { limit: 32 });
+    const tb = document.getElementById('reports');
+    if (!list.reports || list.reports.length === 0) {
+      tb.innerHTML = '<tr><td colspan="3" style="color:var(--muted)">No crash reports found.</td></tr>';
+    } else {
+      tb.innerHTML = list.reports.map(r =>
+        `<tr><td><code>${r.report_id}</code></td><td>${r.size_bytes} B</td><td><button onclick="viewReport('${r.report_id}')">Read</button> <button onclick="extractAddrs('${r.report_id}')">Extract Addrs</button></td></tr>`
+      ).join('');
+    }
+  } catch (e) {
+    document.getElementById('viewer').textContent = 'Error: ' + e.message;
+  }
+}
+async function viewReport(id) {
+  try {
+    const res = await mcpCall('ps5_crash_read_report', { report_id: id, offset: 0, max_bytes: 4096 });
+    document.getElementById('viewer').textContent = res.text || '(empty)';
+  } catch (e) {
+    document.getElementById('viewer').textContent = 'Error: ' + e.message;
+  }
+}
+async function extractAddrs(id) {
+  try {
+    const res = await mcpCall('ps5_crash_extract_addresses', { report_id: id });
+    document.getElementById('viewer').textContent = JSON.stringify(res, null, 2);
+  } catch (e) {
+    document.getElementById('viewer').textContent = 'Error: ' + e.message;
+  }
+}
+async function loadKlog() {
+  try {
+    const res = await mcpCall('ps5_crash_klog_tail', { max_bytes: 4096 });
+    document.getElementById('viewer').textContent = res.text || '(no buffered klog bytes)';
+  } catch (e) {
+    document.getElementById('viewer').textContent = 'Error: ' + e.message;
+  }
+}
+</script>
+</body>
+</html>
